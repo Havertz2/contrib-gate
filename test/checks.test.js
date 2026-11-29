@@ -1,0 +1,143 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  DEFAULTS,
+  COMMENT_MARKER,
+  globToRegExp,
+  matchesAny,
+  findLinkedIssueNumbers,
+  runChecks,
+  renderComment,
+  loadConfig,
+} = require('../index.js');
+
+const cfg = (overrides = {}) => ({ ...DEFAULTS, ...overrides });
+
+test('globToRegExp: * stays inside a path segment', () => {
+  assert.ok(globToRegExp('src/*.js').test('src/index.js'));
+  assert.ok(!globToRegExp('src/*.js').test('src/lib/index.js'));
+});
+
+test('globToRegExp: ** crosses segments, **/ also matches zero dirs', () => {
+  assert.ok(globToRegExp('src/**').test('src/a/b/c.js'));
+  assert.ok(globToRegExp('**/*.test.*').test('test/x.test.js'));
+  assert.ok(globToRegExp('**/*.test.*').test('x.test.js'));
+  assert.ok(!globToRegExp('src/**').test('lib/a.js'));
+});
+
+test('matchesAny', () => {
+  assert.ok(matchesAny('tests/unit/x_test.go', ['tests/**', '**/*_test.go']));
+  assert.ok(!matchesAny('main.go', ['tests/**']));
+});
+
+test('findLinkedIssueNumbers finds closing refs, dedupes, ignores plain refs', () => {
+  assert.deepEqual(findLinkedIssueNumbers('Fixes #12 and closes #7. Also see #99. fixed #12'), [12, 7]);
+  assert.deepEqual(findLinkedIssueNumbers('no refs here'), []);
+});
+
+test('linked issue: missing link fails', () => {
+  const [r] = runChecks({ pr: { title: 'x', body: 'no link' }, files: [], config: cfg(), linkedIssues: [] });
+  assert.equal(r.ok, false);
+});
+
+test('linked issue: closing ref passes without acceptance requirement', () => {
+  const [r] = runChecks({ pr: { title: 'x', body: 'Fixes #3' }, files: [], config: cfg(), linkedIssues: [] });
+  assert.equal(r.ok, true);
+});
+
+test('linked issue: acceptance requirement checks labels', () => {
+  const config = cfg({ requireAcceptedIssue: true });
+  const okRun = runChecks({
+    pr: { title: 'x', body: 'Fixes #3' },
+    files: [],
+    config,
+    linkedIssues: [{ number: 3, labels: ['accepted'] }],
+  });
+  assert.equal(okRun[0].ok, true);
+  const badRun = runChecks({
+    pr: { title: 'x', body: 'Fixes #3' },
+    files: [],
+    config,
+    linkedIssues: [{ number: 3, labels: ['needs-triage'] }],
+  });
+  assert.equal(badRun[0].ok, false);
+});
+
+test('tests: source change without tests fails; with tests passes', () => {
+  const config = cfg();
+  const base = { pr: { title: 'x', body: 'Fixes #1' }, config, linkedIssues: [] };
+  const noTests = runChecks({ ...base, files: [{ filename: 'src/a.js' }] });
+  assert.equal(noTests[1].ok, false);
+  const withTests = runChecks({ ...base, files: [{ filename: 'src/a.js' }, { filename: 'test/a.test.js' }] });
+  assert.equal(withTests[1].ok, true);
+  const docsOnly = runChecks({ ...base, files: [{ filename: 'README.md' }] });
+  assert.equal(docsOnly[1].ok, true);
+});
+
+test('AI disclosure: declared yes/no passes, missing or blank fails', () => {
+  const config = cfg();
+  const base = { files: [], config, linkedIssues: [] };
+  const yes = runChecks({ ...base, pr: { title: 'x', body: 'Fixes #1\nAI assistance: yes' } });
+  assert.equal(yes[2].ok, true);
+  const no = runChecks({ ...base, pr: { title: 'x', body: 'Fixes #1\nAI use: none' } });
+  assert.equal(no[2].ok, true);
+  const blank = runChecks({ ...base, pr: { title: 'x', body: 'Fixes #1\nAI assistance: ' } });
+  assert.equal(blank[2].ok, false);
+  const missing = runChecks({ ...base, pr: { title: 'x', body: 'Fixes #1' } });
+  assert.equal(missing[2].ok, false);
+});
+
+test('scope: too many files fails; allowed paths enforced', () => {
+  const many = Array.from({ length: 51 }, (_, i) => ({ filename: `docs/f${i}.md` }));
+  const r1 = runChecks({ pr: { title: 'x', body: 'Fixes #1\nAI assistance: no' }, files: many, config: cfg(), linkedIssues: [] });
+  assert.equal(r1[3].ok, false);
+
+  const config = cfg({ allowedPaths: ['docs/**'] });
+  const r2 = runChecks({
+    pr: { title: 'x', body: 'Fixes #1\nAI assistance: no' },
+    files: [{ filename: 'docs/a.md' }, { filename: 'src/b.js' }],
+    config,
+    linkedIssues: [],
+  });
+  assert.equal(r2[3].ok, false);
+  const r3 = runChecks({
+    pr: { title: 'x', body: 'Fixes #1\nAI assistance: no' },
+    files: [{ filename: 'docs/a.md' }],
+    config,
+    linkedIssues: [],
+  });
+  assert.equal(r3[3].ok, true);
+});
+
+test('disabled checks are skipped, not failed', () => {
+  const config = cfg({ requireLinkedIssue: false, requireTests: false, requireAiDisclosure: false });
+  const results = runChecks({ pr: { title: 'x', body: '' }, files: [{ filename: 'src/a.js' }], config, linkedIssues: [] });
+  assert.ok(results.every((r) => r.ok));
+  assert.ok(results.slice(0, 3).every((r) => r.skipped));
+});
+
+test('renderComment includes marker, statuses and hints', () => {
+  const results = runChecks({ pr: { title: 'x', body: '' }, files: [{ filename: 'src/a.js' }], config: cfg(), linkedIssues: [] });
+  const comment = renderComment(results);
+  assert.ok(comment.includes(COMMENT_MARKER));
+  assert.ok(comment.includes('❌'));
+  assert.ok(comment.includes('💡'));
+  const passing = renderComment(runChecks({
+    pr: { title: 'x', body: 'Fixes #1\nAI assistance: no' },
+    files: [],
+    config: cfg(),
+    linkedIssues: [],
+  }));
+  assert.ok(passing.includes('All contribution checks pass'));
+});
+
+test('loadConfig reads action inputs and applies defaults', () => {
+  const config = loadConfig({ 'INPUT_REQUIRE-TESTS': 'false', 'INPUT_MAX-FILES-CHANGED': '10' });
+  assert.equal(config.requireTests, false);
+  assert.equal(config.maxFilesChanged, 10);
+  assert.equal(config.requireLinkedIssue, true);
+  assert.deepEqual(config.testPatterns, DEFAULTS.testPatterns);
+});
