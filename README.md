@@ -46,7 +46,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: teruxx-hub/contrib-gate@v1
+      - uses: Havertz2/contrib-gate@v1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 ```
