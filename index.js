@@ -321,9 +321,17 @@ function parseArgs(argv) {
     if (a === '--comment') args.comment = true;
     else if (a === '--no-comment') args.comment = false;
     else if (a === '--fail-on-violations') args.failOnViolations = true;
+    else if (a === '--format') args.format = String(argv[++i] || '').toLowerCase();
     else if (a.startsWith('--')) args[a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = argv[++i];
   }
   return args;
+}
+
+function formatJson(results) {
+  return JSON.stringify({
+    passed: results.every((result) => result.ok),
+    checks: results,
+  }, null, 2);
 }
 
 /* ------------------------------------------------------------------- main */
@@ -333,6 +341,7 @@ async function main() {
   const env = process.env;
   const config = loadConfig(env);
   if (args.comment !== undefined) config.comment = args.comment;
+  if (args.format === 'json') config.comment = false;
   if (args.failOnViolations) config.failOnViolations = true;
 
   const apiUrl = env.GITHUB_API_URL || 'https://api.github.com';
@@ -378,8 +387,12 @@ async function main() {
   }
 
   const results = runChecks({ pr, files, config, linkedIssues });
+  if (args.format === 'json') {
+    console.log(formatJson(results));
+  } else {
   const comment = renderComment(results);
   console.log(comment);
+  }
 
   if (config.comment) {
     const outcome = await upsertComment({ owner, repo, prNumber, body: comment, token, apiUrl });
@@ -408,4 +421,6 @@ module.exports = {
   runChecks,
   renderComment,
   loadConfig,
+  parseArgs,
+  formatJson,
 };
