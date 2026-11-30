@@ -12,6 +12,8 @@ const {
   runChecks,
   renderComment,
   loadConfig,
+  parseArgs,
+  formatJson,
 } = require('../index.js');
 
 const cfg = (overrides = {}) => ({ ...DEFAULTS, ...overrides });
@@ -132,6 +134,29 @@ test('renderComment includes marker, statuses and hints', () => {
     linkedIssues: [],
   }));
   assert.ok(passing.includes('All contribution checks pass'));
+});
+
+test('parseArgs accepts --format json', () => {
+  assert.deepEqual(parseArgs(['--owner', 'acme', '--repo', 'widget', '--pr', '12', '--format', 'json']), {
+    comment: undefined,
+    owner: 'acme',
+    repo: 'widget',
+    pr: '12',
+    format: 'json',
+  });
+});
+
+test('formatJson returns machine-readable check results', () => {
+  const results = runChecks({
+    pr: { title: 'x', body: 'Fixes #1\nAI assistance: no' },
+    files: [],
+    config: cfg(),
+    linkedIssues: [],
+  });
+  const output = JSON.parse(formatJson(results));
+  assert.equal(output.passed, true);
+  assert.ok(Array.isArray(output.checks));
+  assert.equal(output.checks.length, results.length);
 });
 
 test('loadConfig reads action inputs and applies defaults', () => {

@@ -88,6 +88,7 @@ The same code runs locally, handy for testing rules before enforcing them:
 export GITHUB_TOKEN=ghp_...
 node index.js --owner my-org --repo my-repo --pr 123            # prints the checklist
 node index.js --owner my-org --repo my-repo --pr 123 --comment  # also posts/updates it
+node index.js --owner my-org --repo my-repo --pr 123 --format json # prints machine-readable JSON
 ```
 
 Requires Node 20 or newer. There is nothing to install.
