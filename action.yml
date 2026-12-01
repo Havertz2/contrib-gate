@@ -56,6 +56,11 @@ inputs:
     description: Exit non-zero when any check fails (usable as a required status check).
     required: false
     default: 'false'
+outputs:
+  passed:
+    description: Whether all contribution checks passed ('true' or 'false').
+  results-json:
+    description: Compact JSON summary of each contribution check result.
 runs:
   using: node20
   main: index.js

@@ -240,6 +240,24 @@ function renderComment(results) {
   ].join('\n');
 }
 
+function writeOutputs(results, outputPath) {
+  if (!outputPath) return null;
+  const passed = results.every((r) => r.ok);
+  const failed = results.filter((r) => !r.ok).length;
+  const summary = {
+    passed,
+    failed,
+    checks: results.map((r) => ({
+      id: r.id,
+      ok: r.ok,
+      skipped: Boolean(r.skipped),
+      detail: r.detail,
+    })),
+  };
+  fs.appendFileSync(outputPath, `passed=${passed}\nresults-json=${JSON.stringify(summary)}\n`, 'utf8');
+  return summary;
+}
+
 /* -------------------------------------------------------------- GitHub API */
 
 async function api(pathname, { token, apiUrl, method = 'GET', body, fetchImpl }) {
@@ -392,6 +410,8 @@ async function main() {
     console.log(`\nComment ${outcome.updated ? 'updated' : 'posted'}: ${outcome.url}`);
   }
 
+  writeOutputs(results, env.GITHUB_OUTPUT);
+
   const failed = results.filter((r) => !r.ok).length;
   if (config.failOnViolations && failed > 0) {
     process.exitCode = 1;
@@ -414,6 +434,7 @@ module.exports = {
   findLinkedIssueNumbers,
   runChecks,
   renderComment,
+  writeOutputs,
   loadConfig,
   parseArgs,
 };
