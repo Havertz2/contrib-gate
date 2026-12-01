@@ -4,6 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const {
@@ -15,6 +17,7 @@ const {
   findLinkedIssueNumbers,
   runChecks,
   renderComment,
+  writeOutputs,
   loadConfig,
   parseArgs,
 } = require('../index.js');
@@ -154,4 +157,46 @@ test('parseArgs recognizes --version and CLI prints version and exits 0', () => 
     encoding: 'utf8',
   });
   assert.equal(out.trim(), `contrib-gate ${VERSION}`);
+});
+
+test('writeOutputs writes passed and compact results-json to GITHUB_OUTPUT and skips when unset', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrib-gate-out-'));
+  try {
+    const outFile = path.join(dir, 'github_output');
+    const results = runChecks({
+      pr: { title: 'fix: sample', body: 'Fixes #1\nAI assistance: no' },
+      files: [],
+      config: cfg(),
+      linkedIssues: [],
+    });
+
+    assert.equal(writeOutputs(results, ''), null);
+    assert.equal(fs.existsSync(outFile), false);
+
+    writeOutputs(results, outFile);
+    const lines = fs.readFileSync(outFile, 'utf8').trim().split('\n');
+    assert.equal(lines.length, 2);
+    assert.equal(lines[0], 'passed=true');
+    assert.ok(lines[1].startsWith('results-json='));
+    const parsed = JSON.parse(lines[1].slice('results-json='.length));
+    assert.equal(parsed.passed, true);
+    assert.equal(parsed.failed, 0);
+    assert.equal(parsed.checks.length, 4);
+
+    const outFail = path.join(dir, 'github_output_fail');
+    const failResults = runChecks({
+      pr: { title: 'wip', body: '' },
+      files: [{ filename: 'src/a.js' }],
+      config: cfg(),
+      linkedIssues: [],
+    });
+    writeOutputs(failResults, outFail);
+    const failLines = fs.readFileSync(outFail, 'utf8').trim().split('\n');
+    assert.equal(failLines[0], 'passed=false');
+    const failParsed = JSON.parse(failLines[1].slice('results-json='.length));
+    assert.equal(failParsed.passed, false);
+    assert.equal(failParsed.failed, 3);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

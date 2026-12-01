@@ -82,6 +82,22 @@ All inputs are optional; the defaults are sensible for most repos.
 
 Globs: `*` matches within one path segment, `**` matches across segments. Patterns match the full file path from the repo root.
 
+## Outputs
+
+When run in GitHub Actions, the step writes two outputs:
+
+| Output | Value | Meaning |
+| --- | --- | --- |
+| `passed` | `'true'` or `'false'` | Whether every enabled check passed. |
+| `results-json` | JSON string | Compact summary (`{ passed, failed, checks }`). |
+
+Example using an earlier `id: check` step:
+
+```yaml
+- if: steps.check.outputs.passed == 'false'
+  run: echo "Check summary: ${{ steps.check.outputs.results-json }}"
+```
+
 ## CLI usage
 
 The same code runs locally, handy for testing rules before enforcing them:
