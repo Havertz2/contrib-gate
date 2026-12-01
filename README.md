@@ -4,6 +4,8 @@ A GitHub Action and CLI that checks a pull request against your repo's contribut
 
 Maintainers write contribution rules (link an accepted issue, include tests, disclose AI use, stay in scope) and then repeat themselves on every PR. contrib-gate does the reminding, nicely.
 
+![contrib-gate checking a PR from the CLI](docs/demo.gif)
+
 ## What it checks
 
 | Check | Passes when |
@@ -99,6 +101,8 @@ node --test    # run the test suite (node:test, no dependencies)
 ```
 
 Contributions welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. Yes, this repo runs contrib-gate on its own pull requests.
+
+Full disclosure, matching the tool's own rule: contrib-gate was built with heavy help from an AI assistant.
 
 ## License
 
