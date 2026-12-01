@@ -1,4 +1,5 @@
 # contrib-gate
+[English](README.md) | [Français](README.fr.md)
 
 A GitHub Action and CLI that checks a pull request against your repo's contribution rules and posts one polite, self-updating checklist comment. Rule-based and transparent: no LLM, no paid services, zero dependencies.
 
