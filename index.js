@@ -12,6 +12,7 @@
 
 const fs = require('fs');
 
+const VERSION = '1.0.0';
 const COMMENT_MARKER = '<!-- contrib-gate -->';
 
 const DEFAULTS = {
@@ -321,6 +322,7 @@ function parseArgs(argv) {
     if (a === '--comment') args.comment = true;
     else if (a === '--no-comment') args.comment = false;
     else if (a === '--fail-on-violations') args.failOnViolations = true;
+    else if (a === '--version') args.version = true;
     else if (a.startsWith('--')) args[a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = argv[++i];
   }
   return args;
@@ -330,6 +332,10 @@ function parseArgs(argv) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  if (args.version) {
+    console.log(`contrib-gate ${VERSION}`);
+    return;
+  }
   const env = process.env;
   const config = loadConfig(env);
   if (args.comment !== undefined) config.comment = args.comment;
@@ -400,6 +406,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  VERSION,
   DEFAULTS,
   COMMENT_MARKER,
   globToRegExp,
@@ -408,4 +415,5 @@ module.exports = {
   runChecks,
   renderComment,
   loadConfig,
+  parseArgs,
 };

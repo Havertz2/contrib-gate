@@ -3,7 +3,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
+
 const {
+  VERSION,
   DEFAULTS,
   COMMENT_MARKER,
   globToRegExp,
@@ -12,6 +16,7 @@ const {
   runChecks,
   renderComment,
   loadConfig,
+  parseArgs,
 } = require('../index.js');
 
 const cfg = (overrides = {}) => ({ ...DEFAULTS, ...overrides });
@@ -140,4 +145,13 @@ test('loadConfig reads action inputs and applies defaults', () => {
   assert.equal(config.maxFilesChanged, 10);
   assert.equal(config.requireLinkedIssue, true);
   assert.deepEqual(config.testPatterns, DEFAULTS.testPatterns);
+});
+
+test('parseArgs recognizes --version and CLI prints version and exits 0', () => {
+  assert.equal(parseArgs(['--version']).version, true);
+  assert.equal(parseArgs([]).version, undefined);
+  const out = execFileSync(process.execPath, [path.join(__dirname, '..', 'index.js'), '--version'], {
+    encoding: 'utf8',
+  });
+  assert.equal(out.trim(), `contrib-gate ${VERSION}`);
 });
