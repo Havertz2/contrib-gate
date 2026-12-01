@@ -1,4 +1,5 @@
 # contrib-gate
+
 [English](README.md) | [Français](README.fr.md) | [العربية](README.ar.md)
 
 A GitHub Action and CLI that checks a pull request against your repo's contribution rules and posts one polite, self-updating checklist comment. Rule-based and transparent: no LLM, no paid services, zero dependencies.
@@ -82,6 +83,59 @@ All inputs are optional; the defaults are sensible for most repos.
 | `fail-on-violations` | `false` | Exit non-zero when checks fail, so the workflow can be a required status check. |
 
 Globs: `*` matches within one path segment, `**` matches across segments. Patterns match the full file path from the repo root.
+
+## Require contrib-gate before merging
+
+You can prevent pull requests from being merged until the contrib-gate checklist passes by enabling `fail-on-violations` and requiring its GitHub Actions status check.
+
+### 1. Enable failure on checklist violations
+
+In `.github/workflows/contrib-gate.yml`, set `fail-on-violations: true`:
+
+```yaml
+name: contrib-gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  pull-requests: read
+  issues: write
+
+jobs:
+  contrib-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Havertz2/contrib-gate@v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          fail-on-violations: true
+```
+
+When enabled, the Action exits with a non-zero status if checklist violations are found. This causes the `contrib-gate` job to fail instead of reporting success.
+
+### 2. Add a branch protection rule
+
+1. Open your repository on GitHub.
+2. Go to **Settings → Branches**.
+3. Under **Branch protection rules**, click **Add branch protection rule**.
+4. Under **Branch name pattern**, enter the branch you want to protect, such as `main`.
+5. Enable **Require status checks to pass before merging**.
+6. In the status check search field, find and select `contrib-gate`.
+7. Save the branch protection rule.
+
+**Note:** Run the workflow on a pull request at least once before configuring the required status check. GitHub needs to detect the check before it appears in the selection list. Keep the job name unique across workflows to avoid ambiguous status checks.
+
+### 3. Verify the setup
+
+Open a pull request targeting the protected branch.
+
+- If all checklist checks pass, the `contrib-gate` job succeeds.
+- If checklist violations are found, the job fails and GitHub blocks merging.
+- After fixing the violations and pushing an update, the workflow runs again. The pull request can be merged once all required checks pass.
+
+The `fail-on-violations` input defaults to `false`, so explicitly enable it when using contrib-gate as a required status check.
 
 ## Outputs
 
