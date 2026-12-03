@@ -15,47 +15,36 @@ inputs:
   require-linked-issue:
     description: Require the PR to link an issue with a closing reference (Fixes #123).
     required: false
-    default: 'true'
   require-accepted-issue:
     description: Require the linked issue to carry an accepted label.
     required: false
-    default: 'false'
   accepted-labels:
     description: Comma-separated labels that count as accepted.
     required: false
-    default: 'accepted,approved,triaged,help wanted'
   require-tests:
     description: Require test file changes when source files change.
     required: false
-    default: 'true'
   source-patterns:
     description: Comma-separated globs for source files.
     required: false
-    default: 'src/**,lib/**,app/**,packages/**'
   test-patterns:
     description: Comma-separated globs for test files.
     required: false
-    default: 'test/**,tests/**,__tests__/**,spec/**,**/*.test.*,**/*.spec.*,**/*_test.go'
   require-ai-disclosure:
     description: Require an "AI assistance: yes/no" declaration in the PR description.
     required: false
-    default: 'true'
   max-files-changed:
     description: Maximum number of changed files before the scope check fails.
     required: false
-    default: '50'
   allowed-paths:
     description: Comma-separated globs; when set, every changed file must match one.
     required: false
-    default: ''
   comment:
     description: Post or update the checklist comment on the PR.
     required: false
-    default: 'true'
   fail-on-violations:
     description: Exit non-zero when any check fails (usable as a required status check).
     required: false
-    default: 'false'
 outputs:
   passed:
     description: Whether all contribution checks passed ('true' or 'false').

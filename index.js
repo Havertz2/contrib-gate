@@ -11,6 +11,7 @@
 'use strict';
 
 const fs = require('fs');
+const path = require('path');
 
 const VERSION = '1.0.0';
 const COMMENT_MARKER = '<!-- contrib-gate -->';
@@ -21,7 +22,15 @@ const DEFAULTS = {
   acceptedLabels: ['accepted', 'approved', 'triaged', 'help wanted'],
   requireTests: true,
   sourcePatterns: ['src/**', 'lib/**', 'app/**', 'packages/**'],
-  testPatterns: ['test/**', 'tests/**', '__tests__/**', 'spec/**', '**/*.test.*', '**/*.spec.*', '**/*_test.go'],
+  testPatterns: [
+    'test/**',
+    'tests/**',
+    '__tests__/**',
+    'spec/**',
+    '**/*.test.*',
+    '**/*.spec.*',
+    '**/*_test.go',
+  ],
   requireAiDisclosure: true,
   maxFilesChanged: 50,
   allowedPaths: [],
@@ -32,12 +41,17 @@ const DEFAULTS = {
 /* ---------------------------------------------------------------- helpers */
 
 function parseBool(value, fallback) {
-  if (value === undefined || value === null || String(value).trim() === '') return fallback;
+  if (value === undefined || value === null || String(value).trim() === '') {
+    return fallback;
+  }
   return /^(1|true|yes|on)$/i.test(String(value).trim());
 }
 
 function parseList(value, fallback) {
-  if (value === undefined || value === null || String(value).trim() === '') return fallback;
+  if (value === undefined || value === null || String(value).trim() === '') {
+    return fallback;
+  }
+
   return String(value)
     .split(/[,\n]/)
     .map((s) => s.trim())
@@ -49,11 +63,49 @@ function parseIntOpt(value, fallback) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-/** Minimal glob matcher: `*` within a path segment, `**` across segments. */
+/**
+ * Validate values supplied through a JSON configuration file.
+ */
+function validateConfigValue(key, value, configPath) {
+  const defaultValue = DEFAULTS[key];
+
+  if (typeof defaultValue === 'boolean') {
+    if (typeof value !== 'boolean') {
+      throw new Error(
+        `Invalid config value for "${key}" in ${configPath}: expected a boolean.`
+      );
+    }
+    return;
+  }
+
+  if (Array.isArray(defaultValue)) {
+    if (
+      !Array.isArray(value) ||
+      !value.every((item) => typeof item === 'string')
+    ) {
+      throw new Error(
+        `Invalid config value for "${key}" in ${configPath}: expected an array of strings.`
+      );
+    }
+    return;
+  }
+
+  if (typeof defaultValue === 'number') {
+    if (!Number.isInteger(value) || value <= 0) {
+      throw new Error(
+        `Invalid config value for "${key}" in ${configPath}: expected a positive integer.`
+      );
+    }
+  }
+}
+
+/** Minimal glob matcher: * within a path segment, ** across segments. */
 function globToRegExp(glob) {
   let re = '';
+
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
+
     if (c === '*') {
       if (glob[i + 1] === '*') {
         if (glob[i + 2] === '/') {
@@ -72,6 +124,7 @@ function globToRegExp(glob) {
       re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
     }
   }
+
   return new RegExp('^' + re + '$');
 }
 
@@ -79,31 +132,42 @@ function matchesAny(filename, patterns) {
   return patterns.some((p) => globToRegExp(p).test(filename));
 }
 
-const CLOSING_REF = /\b(?:fix(?:e[sd])?|clos(?:e[sd])?|resolv(?:e[sd])?)\s+#(\d+)/i;
+const CLOSING_REF =
+  /\b(?:fix(?:e[sd])?|clos(?:e[sd])?|resolv(?:e[sd])?)\s+#(\d+)/i;
 
 function findLinkedIssueNumbers(text) {
   const numbers = [];
   let m;
+
   const re = new RegExp(CLOSING_REF.source, 'gi');
+
   while ((m = re.exec(text || '')) !== null) {
     const n = parseInt(m[1], 10);
-    if (!numbers.includes(n)) numbers.push(n);
+
+    if (!numbers.includes(n)) {
+      numbers.push(n);
+    }
   }
+
   return numbers;
 }
 
-const AI_DISCLOSURE = /\bai\s*(?:assistance|use|usage|disclosure|tools?)\b[^\n:.-]{0,30}[:\-.]\s*(yes|no|none|n\/a)\b/i;
+const AI_DISCLOSURE =
+  /\bai\s*(?:assistance|use|usage|disclosure|tools?)\b[^\n:.-]{0,30}[:\-.]\s*(yes|no|none|n\/a)\b/i;
 
 /* ----------------------------------------------------------------- checks */
 
 function checkLinkedIssue({ pr, config, linkedIssues }) {
   const id = 'linked-issue';
   const label = 'Linked issue';
+
   if (!config.requireLinkedIssue) {
     return { id, label, ok: true, skipped: true, detail: 'check disabled' };
   }
+
   const text = `${pr.title || ''}\n${pr.body || ''}`;
   const numbers = findLinkedIssueNumbers(text);
+
   if (numbers.length === 0) {
     return {
       id,
@@ -113,19 +177,38 @@ function checkLinkedIssue({ pr, config, linkedIssues }) {
       hint: 'Link the issue this PR addresses, e.g. add "Fixes #123" to the description.',
     };
   }
+
   if (!config.requireAcceptedIssue) {
-    return { id, label, ok: true, detail: `links ${numbers.map((n) => '#' + n).join(', ')}` };
+    return {
+      id,
+      label,
+      ok: true,
+      detail: `links ${numbers.map((n) => '#' + n).join(', ')}`,
+    };
   }
+
   const accepted = [];
   const unaccepted = [];
+
   for (const issue of linkedIssues) {
     const labels = (issue.labels || []).map((l) => String(l).toLowerCase());
-    const hit = config.acceptedLabels.some((a) => labels.includes(String(a).toLowerCase()));
+
+    const hit = config.acceptedLabels.some((a) =>
+      labels.includes(String(a).toLowerCase())
+    );
+
     (hit ? accepted : unaccepted).push(issue.number);
   }
+
   if (accepted.length > 0) {
-    return { id, label, ok: true, detail: `links accepted issue ${accepted.map((n) => '#' + n).join(', ')}` };
+    return {
+      id,
+      label,
+      ok: true,
+      detail: `links accepted issue ${accepted.map((n) => '#' + n).join(', ')}`,
+    };
   }
+
   return {
     id,
     label,
@@ -138,18 +221,32 @@ function checkLinkedIssue({ pr, config, linkedIssues }) {
 function checkTests({ files, config }) {
   const id = 'tests';
   const label = 'Tests';
+
   if (!config.requireTests) {
     return { id, label, ok: true, skipped: true, detail: 'check disabled' };
   }
+
   const isTest = (f) => matchesAny(f.filename, config.testPatterns);
-  const sourceFiles = files.filter((f) => !isTest(f) && matchesAny(f.filename, config.sourcePatterns));
+
+  const sourceFiles = files.filter(
+    (f) => !isTest(f) && matchesAny(f.filename, config.sourcePatterns)
+  );
+
   const testFiles = files.filter(isTest);
+
   if (sourceFiles.length === 0) {
     return { id, label, ok: true, detail: 'no source files changed' };
   }
+
   if (testFiles.length > 0) {
-    return { id, label, ok: true, detail: `${testFiles.length} test file(s) updated` };
+    return {
+      id,
+      label,
+      ok: true,
+      detail: `${testFiles.length} test file(s) updated`,
+    };
   }
+
   return {
     id,
     label,
@@ -162,13 +259,22 @@ function checkTests({ files, config }) {
 function checkAiDisclosure({ pr, config }) {
   const id = 'ai-disclosure';
   const label = 'AI-use disclosure';
+
   if (!config.requireAiDisclosure) {
     return { id, label, ok: true, skipped: true, detail: 'check disabled' };
   }
+
   const m = AI_DISCLOSURE.exec(pr.body || '');
+
   if (m) {
-    return { id, label, ok: true, detail: `declared: "${m[1].toLowerCase()}"` };
+    return {
+      id,
+      label,
+      ok: true,
+      detail: `declared: "${m[1].toLowerCase()}"`,
+    };
   }
+
   return {
     id,
     label,
@@ -181,6 +287,7 @@ function checkAiDisclosure({ pr, config }) {
 function checkScope({ files, config }) {
   const id = 'scope';
   const label = 'Scope';
+
   if (files.length > config.maxFilesChanged) {
     return {
       id,
@@ -190,10 +297,18 @@ function checkScope({ files, config }) {
       hint: 'Large PRs are hard to review. Consider splitting this into smaller, focused PRs.',
     };
   }
+
   if (config.allowedPaths.length > 0) {
-    const offenders = files.filter((f) => !matchesAny(f.filename, config.allowedPaths));
+    const offenders = files.filter(
+      (f) => !matchesAny(f.filename, config.allowedPaths)
+    );
+
     if (offenders.length > 0) {
-      const sample = offenders.slice(0, 5).map((f) => `\`${f.filename}\``).join(', ');
+      const sample = offenders
+        .slice(0, 5)
+        .map((f) => `\`${f.filename}\``)
+        .join(', ');
+
       return {
         id,
         label,
@@ -203,7 +318,13 @@ function checkScope({ files, config }) {
       };
     }
   }
-  return { id, label, ok: true, detail: `${files.length} file(s) changed, within scope` };
+
+  return {
+    id,
+    label,
+    ok: true,
+    detail: `${files.length} file(s) changed, within scope`,
+  };
 }
 
 function runChecks(context) {
@@ -220,14 +341,23 @@ function runChecks(context) {
 function renderComment(results) {
   const lines = results.map((r) => {
     const icon = r.ok ? (r.skipped ? '➖' : '✅') : '❌';
+
     let line = `- ${icon} **${r.label}** — ${r.detail}`;
-    if (!r.ok && r.hint) line += `\n  - 💡 ${r.hint}`;
+
+    if (!r.ok && r.hint) {
+      line += `\n  - 💡 ${r.hint}`;
+    }
+
     return line;
   });
+
   const failed = results.filter((r) => !r.ok).length;
-  const heading = failed === 0
-    ? 'All contribution checks pass. Nice work!'
-    : `${failed} contribution check${failed === 1 ? '' : 's'} need${failed === 1 ? 's' : ''} attention.`;
+
+  const heading =
+    failed === 0
+      ? 'All contribution checks pass. Nice work!'
+      : `${failed} contribution check${failed === 1 ? '' : 's'} need${failed === 1 ? 's' : ''} attention.`;
+
   return [
     COMMENT_MARKER,
     '## Contribution checklist',
@@ -242,8 +372,10 @@ function renderComment(results) {
 
 function writeOutputs(results, outputPath) {
   if (!outputPath) return null;
+
   const passed = results.every((r) => r.ok);
   const failed = results.filter((r) => !r.ok).length;
+
   const summary = {
     passed,
     failed,
@@ -254,14 +386,27 @@ function writeOutputs(results, outputPath) {
       detail: r.detail,
     })),
   };
-  fs.appendFileSync(outputPath, `passed=${passed}\nresults-json=${JSON.stringify(summary)}\n`, 'utf8');
+
+  fs.appendFileSync(
+    outputPath,
+    `passed=${passed}\nresults-json=${JSON.stringify(summary)}\n`,
+    'utf8'
+  );
+
   return summary;
 }
 
 /* -------------------------------------------------------------- GitHub API */
 
-async function api(pathname, { token, apiUrl, method = 'GET', body, fetchImpl }) {
+async function api(pathname, {
+  token,
+  apiUrl,
+  method = 'GET',
+  body,
+  fetchImpl,
+}) {
   const doFetch = fetchImpl || fetch;
+
   const res = await doFetch(`${apiUrl}${pathname}`, {
     method,
     headers: {
@@ -273,40 +418,86 @@ async function api(pathname, { token, apiUrl, method = 'GET', body, fetchImpl })
     },
     body: body ? JSON.stringify(body) : undefined,
   });
+
   if (!res.ok) {
-    throw new Error(`GitHub API ${method} ${pathname} failed: ${res.status} ${await res.text()}`);
+    throw new Error(
+      `GitHub API ${method} ${pathname} failed: ${res.status} ${await res.text()}`
+    );
   }
+
   return res.json();
 }
 
-async function fetchPullFiles({ owner, repo, prNumber, token, apiUrl, fetchImpl }) {
+async function fetchPullFiles({
+  owner,
+  repo,
+  prNumber,
+  token,
+  apiUrl,
+  fetchImpl,
+}) {
   const files = [];
+
   for (let page = 1; page <= 3; page++) {
     const batch = await api(
       `/repos/${owner}/${repo}/pulls/${prNumber}/files?per_page=100&page=${page}`,
       { token, apiUrl, fetchImpl }
     );
-    files.push(...batch.map((f) => ({ filename: f.filename, status: f.status })));
+
+    files.push(
+      ...batch.map((f) => ({
+        filename: f.filename,
+        status: f.status,
+      }))
+    );
+
     if (batch.length < 100) break;
   }
+
   return files;
 }
 
-async function upsertComment({ owner, repo, prNumber, body, token, apiUrl, fetchImpl }) {
+async function upsertComment({
+  owner,
+  repo,
+  prNumber,
+  body,
+  token,
+  apiUrl,
+  fetchImpl,
+}) {
   const comments = await api(
     `/repos/${owner}/${repo}/issues/${prNumber}/comments?per_page=100`,
     { token, apiUrl, fetchImpl }
   );
-  const existing = comments.find((c) => (c.body || '').includes(COMMENT_MARKER));
+
+  const existing = comments.find((c) =>
+    (c.body || '').includes(COMMENT_MARKER)
+  );
+
   if (existing) {
     await api(`/repos/${owner}/${repo}/issues/comments/${existing.id}`, {
-      token, apiUrl, fetchImpl, method: 'PATCH', body: { body },
+      token,
+      apiUrl,
+      fetchImpl,
+      method: 'PATCH',
+      body: { body },
     });
+
     return { updated: true, url: existing.html_url };
   }
-  const created = await api(`/repos/${owner}/${repo}/issues/${prNumber}/comments`, {
-    token, apiUrl, fetchImpl, method: 'POST', body: { body },
-  });
+
+  const created = await api(
+    `/repos/${owner}/${repo}/issues/${prNumber}/comments`,
+    {
+      token,
+      apiUrl,
+      fetchImpl,
+      method: 'POST',
+      body: { body },
+    }
+  );
+
   return { updated: false, url: created.html_url };
 }
 
@@ -314,35 +505,117 @@ async function upsertComment({ owner, repo, prNumber, body, token, apiUrl, fetch
 
 function readInput(env, name) {
   const key = 'INPUT_' + name.toUpperCase();
-  return env[key] !== undefined ? env[key] : env[key.replace(/-/g, '_')];
+
+  return env[key] !== undefined
+    ? env[key]
+    : env[key.replace(/-/g, '_')];
 }
 
-function loadConfig(env) {
-  return {
-    requireLinkedIssue: parseBool(readInput(env, 'REQUIRE-LINKED-ISSUE'), DEFAULTS.requireLinkedIssue),
-    requireAcceptedIssue: parseBool(readInput(env, 'REQUIRE-ACCEPTED-ISSUE'), DEFAULTS.requireAcceptedIssue),
-    acceptedLabels: parseList(readInput(env, 'ACCEPTED-LABELS'), DEFAULTS.acceptedLabels),
-    requireTests: parseBool(readInput(env, 'REQUIRE-TESTS'), DEFAULTS.requireTests),
-    sourcePatterns: parseList(readInput(env, 'SOURCE-PATTERNS'), DEFAULTS.sourcePatterns),
-    testPatterns: parseList(readInput(env, 'TEST-PATTERNS'), DEFAULTS.testPatterns),
-    requireAiDisclosure: parseBool(readInput(env, 'REQUIRE-AI-DISCLOSURE'), DEFAULTS.requireAiDisclosure),
-    maxFilesChanged: parseIntOpt(readInput(env, 'MAX-FILES-CHANGED'), DEFAULTS.maxFilesChanged),
-    allowedPaths: parseList(readInput(env, 'ALLOWED-PATHS'), DEFAULTS.allowedPaths),
-    comment: parseBool(readInput(env, 'COMMENT'), DEFAULTS.comment),
-    failOnViolations: parseBool(readInput(env, 'FAIL-ON-VIOLATIONS'), DEFAULTS.failOnViolations),
-  };
+const INPUT_CONFIG = [
+  ['REQUIRE-LINKED-ISSUE', 'requireLinkedIssue', 'bool'],
+  ['REQUIRE-ACCEPTED-ISSUE', 'requireAcceptedIssue', 'bool'],
+  ['ACCEPTED-LABELS', 'acceptedLabels', 'list'],
+  ['REQUIRE-TESTS', 'requireTests', 'bool'],
+  ['SOURCE-PATTERNS', 'sourcePatterns', 'list'],
+  ['TEST-PATTERNS', 'testPatterns', 'list'],
+  ['REQUIRE-AI-DISCLOSURE', 'requireAiDisclosure', 'bool'],
+  ['MAX-FILES-CHANGED', 'maxFilesChanged', 'int'],
+  ['ALLOWED-PATHS', 'allowedPaths', 'list'],
+  ['COMMENT', 'comment', 'bool'],
+  ['FAIL-ON-VIOLATIONS', 'failOnViolations', 'bool'],
+];
+
+function loadConfig(env, configFilePath) {
+  const configPath = path.resolve(
+    configFilePath || path.join(process.cwd(), '.contrib-gate.json')
+  );
+
+  let fileConfig = {};
+
+  try {
+    fileConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  } catch (err) {
+    if (err.code === 'ENOENT' && !configFilePath) {
+      // The default config file is optional.
+    } else if (err instanceof SyntaxError) {
+      throw new Error(`Invalid JSON in ${configPath}: ${err.message}`);
+    } else {
+      throw new Error(
+        `Unable to read config file ${configPath}: ${err.message}`
+      );
+    }
+  }
+
+  if (
+    fileConfig === null ||
+    typeof fileConfig !== 'object' ||
+    Array.isArray(fileConfig)
+  ) {
+    throw new Error(
+      `Invalid config in ${configPath}: expected a JSON object.`
+    );
+  }
+
+  const knownKeys = new Set(Object.keys(DEFAULTS));
+  const config = { ...DEFAULTS };
+
+  for (const key of Object.keys(fileConfig)) {
+    if (!knownKeys.has(key)) {
+      console.warn(
+        `Warning: Unknown key "${key}" in ${configPath}. Ignoring it.`
+      );
+      continue;
+    }
+
+    validateConfigValue(key, fileConfig[key], configPath);
+    config[key] = fileConfig[key];
+  }
+
+  // Explicit action inputs override JSON configuration.
+  // Empty or omitted action inputs preserve values from the JSON config.
+  for (const [inputName, configKey, type] of INPUT_CONFIG) {
+    const value = readInput(env, inputName);
+
+    if (value === undefined) continue;
+
+    if (type === 'bool') {
+      config[configKey] = parseBool(value, config[configKey]);
+    } else if (type === 'list') {
+      config[configKey] = parseList(value, config[configKey]);
+    } else if (type === 'int') {
+      config[configKey] = parseIntOpt(value, config[configKey]);
+    }
+  }
+
+  return config;
 }
 
 function parseArgs(argv) {
   const args = { comment: undefined };
+
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--comment') args.comment = true;
-    else if (a === '--no-comment') args.comment = false;
-    else if (a === '--fail-on-violations') args.failOnViolations = true;
-    else if (a === '--version') args.version = true;
-    else if (a.startsWith('--')) args[a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = argv[++i];
+
+    if (a === '--comment') {
+      args.comment = true;
+    } else if (a === '--no-comment') {
+      args.comment = false;
+    } else if (a === '--fail-on-violations') {
+      args.failOnViolations = true;
+    } else if (a === '--version') {
+      args.version = true;
+    } else if (a === '--config') {
+      if (!argv[i + 1] || argv[i + 1].startsWith('--')) {
+        throw new Error('--config requires a file path.');
+      }
+
+      args.config = argv[++i];
+    } else if (a.startsWith('--')) {
+      args[a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] =
+        argv[++i];
+    }
   }
+
   return args;
 }
 
@@ -350,69 +623,138 @@ function parseArgs(argv) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+
   if (args.version) {
     console.log(`contrib-gate ${VERSION}`);
     return;
   }
+
   const env = process.env;
-  const config = loadConfig(env);
-  if (args.comment !== undefined) config.comment = args.comment;
-  if (args.failOnViolations) config.failOnViolations = true;
+  const config = loadConfig(env, args.config);
+
+  if (args.comment !== undefined) {
+    config.comment = args.comment;
+  }
+
+  if (args.failOnViolations) {
+    config.failOnViolations = true;
+  }
 
   const apiUrl = env.GITHUB_API_URL || 'https://api.github.com';
-  const token = args.token || readInput(env, 'GITHUB-TOKEN') || env.GITHUB_TOKEN;
-  if (!token) throw new Error('No GitHub token: pass --token or set GITHUB_TOKEN.');
+  const token =
+    args.token || readInput(env, 'GITHUB-TOKEN') || env.GITHUB_TOKEN;
+
+  if (!token) {
+    throw new Error('No GitHub token: pass --token or set GITHUB_TOKEN.');
+  }
 
   let owner = args.owner;
   let repo = args.repo;
+
   if ((!owner || !repo) && env.GITHUB_REPOSITORY) {
     [owner, repo] = env.GITHUB_REPOSITORY.split('/');
   }
 
   let pr;
   let prNumber = args.pr ? parseInt(args.pr, 10) : undefined;
-  if (!prNumber && env.GITHUB_EVENT_PATH && fs.existsSync(env.GITHUB_EVENT_PATH)) {
+
+  if (
+    !prNumber &&
+    env.GITHUB_EVENT_PATH &&
+    fs.existsSync(env.GITHUB_EVENT_PATH)
+  ) {
     const event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+
     if (event.pull_request) {
       pr = event.pull_request;
       prNumber = pr.number;
     }
   }
-  if (!owner || !repo || !prNumber) {
-    throw new Error('Missing context: pass --owner, --repo and --pr, or run on a pull_request event.');
-  }
-  if (!pr) {
-    pr = await api(`/repos/${owner}/${repo}/pulls/${prNumber}`, { token, apiUrl });
-  }
-  pr = { title: pr.title, body: pr.body || '', number: prNumber };
 
-  const files = await fetchPullFiles({ owner, repo, prNumber, token, apiUrl });
+  if (!owner || !repo || !prNumber) {
+    throw new Error(
+      'Missing context: pass --owner, --repo and --pr, or run on a pull_request event.'
+    );
+  }
+
+  if (!pr) {
+    pr = await api(`/repos/${owner}/${repo}/pulls/${prNumber}`, {
+      token,
+      apiUrl,
+    });
+  }
+
+  pr = {
+    title: pr.title,
+    body: pr.body || '',
+    number: prNumber,
+  };
+
+  const files = await fetchPullFiles({
+    owner,
+    repo,
+    prNumber,
+    token,
+    apiUrl,
+  });
 
   const linkedIssues = [];
+
   if (config.requireLinkedIssue && config.requireAcceptedIssue) {
-    const numbers = findLinkedIssueNumbers(`${pr.title}\n${pr.body}`).slice(0, 3);
+    const numbers = findLinkedIssueNumbers(
+      `${pr.title}\n${pr.body}`
+    ).slice(0, 3);
+
     for (const n of numbers) {
       try {
-        const issue = await api(`/repos/${owner}/${repo}/issues/${n}`, { token, apiUrl });
-        linkedIssues.push({ number: n, labels: (issue.labels || []).map((l) => l.name || l) });
+        const issue = await api(`/repos/${owner}/${repo}/issues/${n}`, {
+          token,
+          apiUrl,
+        });
+
+        linkedIssues.push({
+          number: n,
+          labels: (issue.labels || []).map((l) => l.name || l),
+        });
       } catch (err) {
-        linkedIssues.push({ number: n, labels: [], error: String(err.message || err) });
+        linkedIssues.push({
+          number: n,
+          labels: [],
+          error: String(err.message || err),
+        });
       }
     }
   }
 
-  const results = runChecks({ pr, files, config, linkedIssues });
+  const results = runChecks({
+    pr,
+    files,
+    config,
+    linkedIssues,
+  });
+
   const comment = renderComment(results);
   console.log(comment);
 
   if (config.comment) {
-    const outcome = await upsertComment({ owner, repo, prNumber, body: comment, token, apiUrl });
-    console.log(`\nComment ${outcome.updated ? 'updated' : 'posted'}: ${outcome.url}`);
+    const outcome = await upsertComment({
+      owner,
+      repo,
+      prNumber,
+      body: comment,
+      token,
+      apiUrl,
+    });
+
+    console.log(
+      `\nComment ${outcome.updated ? 'updated' : 'posted'}: ${outcome.url}`
+    );
   }
 
   writeOutputs(results, env.GITHUB_OUTPUT);
 
   const failed = results.filter((r) => !r.ok).length;
+
   if (config.failOnViolations && failed > 0) {
     process.exitCode = 1;
   }

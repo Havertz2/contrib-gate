@@ -1,3 +1,4 @@
+
 'use strict';
 
 const test = require('node:test');
@@ -42,22 +43,36 @@ test('matchesAny', () => {
 });
 
 test('findLinkedIssueNumbers finds closing refs, dedupes, ignores plain refs', () => {
-  assert.deepEqual(findLinkedIssueNumbers('Fixes #12 and closes #7. Also see #99. fixed #12'), [12, 7]);
+  assert.deepEqual(
+    findLinkedIssueNumbers('Fixes #12 and closes #7. Also see #99. fixed #12'),
+    [12, 7]
+  );
   assert.deepEqual(findLinkedIssueNumbers('no refs here'), []);
 });
 
 test('linked issue: missing link fails', () => {
-  const [r] = runChecks({ pr: { title: 'x', body: 'no link' }, files: [], config: cfg(), linkedIssues: [] });
+  const [r] = runChecks({
+    pr: { title: 'x', body: 'no link' },
+    files: [],
+    config: cfg(),
+    linkedIssues: [],
+  });
   assert.equal(r.ok, false);
 });
 
 test('linked issue: closing ref passes without acceptance requirement', () => {
-  const [r] = runChecks({ pr: { title: 'x', body: 'Fixes #3' }, files: [], config: cfg(), linkedIssues: [] });
+  const [r] = runChecks({
+    pr: { title: 'x', body: 'Fixes #3' },
+    files: [],
+    config: cfg(),
+    linkedIssues: [],
+  });
   assert.equal(r.ok, true);
 });
 
 test('linked issue: acceptance requirement checks labels', () => {
   const config = cfg({ requireAcceptedIssue: true });
+
   const okRun = runChecks({
     pr: { title: 'x', body: 'Fixes #3' },
     files: [],
@@ -65,6 +80,7 @@ test('linked issue: acceptance requirement checks labels', () => {
     linkedIssues: [{ number: 3, labels: ['accepted'] }],
   });
   assert.equal(okRun[0].ok, true);
+
   const badRun = runChecks({
     pr: { title: 'x', body: 'Fixes #3' },
     files: [],
@@ -76,34 +92,75 @@ test('linked issue: acceptance requirement checks labels', () => {
 
 test('tests: source change without tests fails; with tests passes', () => {
   const config = cfg();
-  const base = { pr: { title: 'x', body: 'Fixes #1' }, config, linkedIssues: [] };
-  const noTests = runChecks({ ...base, files: [{ filename: 'src/a.js' }] });
+  const base = {
+    pr: { title: 'x', body: 'Fixes #1' },
+    config,
+    linkedIssues: [],
+  };
+
+  const noTests = runChecks({
+    ...base,
+    files: [{ filename: 'src/a.js' }],
+  });
   assert.equal(noTests[1].ok, false);
-  const withTests = runChecks({ ...base, files: [{ filename: 'src/a.js' }, { filename: 'test/a.test.js' }] });
+
+  const withTests = runChecks({
+    ...base,
+    files: [{ filename: 'src/a.js' }, { filename: 'test/a.test.js' }],
+  });
   assert.equal(withTests[1].ok, true);
-  const docsOnly = runChecks({ ...base, files: [{ filename: 'README.md' }] });
+
+  const docsOnly = runChecks({
+    ...base,
+    files: [{ filename: 'README.md' }],
+  });
   assert.equal(docsOnly[1].ok, true);
 });
 
 test('AI disclosure: declared yes/no passes, missing or blank fails', () => {
   const config = cfg();
   const base = { files: [], config, linkedIssues: [] };
-  const yes = runChecks({ ...base, pr: { title: 'x', body: 'Fixes #1\nAI assistance: yes' } });
+
+  const yes = runChecks({
+    ...base,
+    pr: { title: 'x', body: 'Fixes #1\nAI assistance: yes' },
+  });
   assert.equal(yes[2].ok, true);
-  const no = runChecks({ ...base, pr: { title: 'x', body: 'Fixes #1\nAI use: none' } });
+
+  const no = runChecks({
+    ...base,
+    pr: { title: 'x', body: 'Fixes #1\nAI use: none' },
+  });
   assert.equal(no[2].ok, true);
-  const blank = runChecks({ ...base, pr: { title: 'x', body: 'Fixes #1\nAI assistance: ' } });
+
+  const blank = runChecks({
+    ...base,
+    pr: { title: 'x', body: 'Fixes #1\nAI assistance: ' },
+  });
   assert.equal(blank[2].ok, false);
-  const missing = runChecks({ ...base, pr: { title: 'x', body: 'Fixes #1' } });
+
+  const missing = runChecks({
+    ...base,
+    pr: { title: 'x', body: 'Fixes #1' },
+  });
   assert.equal(missing[2].ok, false);
 });
 
 test('scope: too many files fails; allowed paths enforced', () => {
-  const many = Array.from({ length: 51 }, (_, i) => ({ filename: `docs/f${i}.md` }));
-  const r1 = runChecks({ pr: { title: 'x', body: 'Fixes #1\nAI assistance: no' }, files: many, config: cfg(), linkedIssues: [] });
+  const many = Array.from({ length: 51 }, (_, i) => ({
+    filename: `docs/f${i}.md`,
+  }));
+
+  const r1 = runChecks({
+    pr: { title: 'x', body: 'Fixes #1\nAI assistance: no' },
+    files: many,
+    config: cfg(),
+    linkedIssues: [],
+  });
   assert.equal(r1[3].ok, false);
 
   const config = cfg({ allowedPaths: ['docs/**'] });
+
   const r2 = runChecks({
     pr: { title: 'x', body: 'Fixes #1\nAI assistance: no' },
     files: [{ filename: 'docs/a.md' }, { filename: 'src/b.js' }],
@@ -111,6 +168,7 @@ test('scope: too many files fails; allowed paths enforced', () => {
     linkedIssues: [],
   });
   assert.equal(r2[3].ok, false);
+
   const r3 = runChecks({
     pr: { title: 'x', body: 'Fixes #1\nAI assistance: no' },
     files: [{ filename: 'docs/a.md' }],
@@ -121,46 +179,267 @@ test('scope: too many files fails; allowed paths enforced', () => {
 });
 
 test('disabled checks are skipped, not failed', () => {
-  const config = cfg({ requireLinkedIssue: false, requireTests: false, requireAiDisclosure: false });
-  const results = runChecks({ pr: { title: 'x', body: '' }, files: [{ filename: 'src/a.js' }], config, linkedIssues: [] });
+  const config = cfg({
+    requireLinkedIssue: false,
+    requireTests: false,
+    requireAiDisclosure: false,
+  });
+
+  const results = runChecks({
+    pr: { title: 'x', body: '' },
+    files: [{ filename: 'src/a.js' }],
+    config,
+    linkedIssues: [],
+  });
+
   assert.ok(results.every((r) => r.ok));
   assert.ok(results.slice(0, 3).every((r) => r.skipped));
 });
 
 test('renderComment includes marker, statuses and hints', () => {
-  const results = runChecks({ pr: { title: 'x', body: '' }, files: [{ filename: 'src/a.js' }], config: cfg(), linkedIssues: [] });
+  const results = runChecks({
+    pr: { title: 'x', body: '' },
+    files: [{ filename: 'src/a.js' }],
+    config: cfg(),
+    linkedIssues: [],
+  });
+
   const comment = renderComment(results);
   assert.ok(comment.includes(COMMENT_MARKER));
   assert.ok(comment.includes('❌'));
   assert.ok(comment.includes('💡'));
+
   const passing = renderComment(runChecks({
     pr: { title: 'x', body: 'Fixes #1\nAI assistance: no' },
     files: [],
     config: cfg(),
     linkedIssues: [],
   }));
+
   assert.ok(passing.includes('All contribution checks pass'));
 });
 
 test('loadConfig reads action inputs and applies defaults', () => {
-  const config = loadConfig({ 'INPUT_REQUIRE-TESTS': 'false', 'INPUT_MAX-FILES-CHANGED': '10' });
+  const config = loadConfig({
+    'INPUT_REQUIRE-TESTS': 'false',
+    'INPUT_MAX-FILES-CHANGED': '10',
+  });
+
   assert.equal(config.requireTests, false);
   assert.equal(config.maxFilesChanged, 10);
   assert.equal(config.requireLinkedIssue, true);
   assert.deepEqual(config.testPatterns, DEFAULTS.testPatterns);
 });
 
+test('loadConfig ignores a missing default config file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrib-gate-config-'));
+  const originalCwd = process.cwd();
+
+  try {
+    process.chdir(dir);
+
+    const config = loadConfig({});
+
+    assert.deepEqual(config, DEFAULTS);
+  } finally {
+    process.chdir(originalCwd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadConfig reads values from a JSON config file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrib-gate-config-'));
+  const configPath = path.join(dir, '.contrib-gate.json');
+
+  try {
+    fs.writeFileSync(configPath, JSON.stringify({
+      requireTests: false,
+      maxFilesChanged: 20,
+      allowedPaths: ['src/**'],
+    }));
+
+    const config = loadConfig({}, configPath);
+
+    assert.equal(config.requireTests, false);
+    assert.equal(config.maxFilesChanged, 20);
+    assert.deepEqual(config.allowedPaths, ['src/**']);
+    assert.equal(config.requireLinkedIssue, DEFAULTS.requireLinkedIssue);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('explicit action inputs override JSON config values', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrib-gate-config-'));
+  const configPath = path.join(dir, '.contrib-gate.json');
+
+  try {
+    fs.writeFileSync(configPath, JSON.stringify({
+      requireTests: true,
+      maxFilesChanged: 20,
+    }));
+
+    const config = loadConfig({
+      'INPUT_REQUIRE-TESTS': 'false',
+      'INPUT_MAX-FILES-CHANGED': '10',
+    }, configPath);
+
+    assert.equal(config.requireTests, false);
+    assert.equal(config.maxFilesChanged, 10);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('omitted action inputs do not override JSON config', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrib-gate-config-'));
+  const configPath = path.join(dir, '.contrib-gate.json');
+
+  try {
+    fs.writeFileSync(configPath, JSON.stringify({
+      requireTests: false,
+      maxFilesChanged: 20,
+    }));
+
+    const config = loadConfig({}, configPath);
+
+    assert.equal(config.requireTests, false);
+    assert.equal(config.maxFilesChanged, 20);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('explicit action inputs matching defaults override JSON config', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrib-gate-config-'));
+  const configPath = path.join(dir, '.contrib-gate.json');
+
+  try {
+    fs.writeFileSync(configPath, JSON.stringify({
+      requireTests: false,
+      maxFilesChanged: 20,
+    }));
+
+    const config = loadConfig({
+      'INPUT_REQUIRE-TESTS': 'true',
+      'INPUT_MAX-FILES-CHANGED': '50',
+    }, configPath);
+
+    assert.equal(config.requireTests, true);
+    assert.equal(config.maxFilesChanged, 50);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadConfig rejects invalid JSON value types', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrib-gate-config-'));
+  const configPath = path.join(dir, '.contrib-gate.json');
+
+  try {
+    fs.writeFileSync(configPath, JSON.stringify({
+      requireTests: 'yes',
+    }));
+
+    assert.throws(
+      () => loadConfig({}, configPath),
+      /expected a boolean/
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadConfig rejects non-object JSON roots', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrib-gate-config-'));
+  const configPath = path.join(dir, '.contrib-gate.json');
+
+  try {
+    for (const invalidConfig of ['null', '[]']) {
+      fs.writeFileSync(configPath, invalidConfig);
+
+      assert.throws(
+        () => loadConfig({}, configPath),
+        /expected a JSON object/
+      );
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadConfig reports a missing explicitly supplied config file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrib-gate-config-'));
+  const configPath = path.join(dir, 'missing.json');
+
+  try {
+    assert.throws(
+      () => loadConfig({}, configPath),
+      /Unable to read config file/
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadConfig warns about unknown JSON keys without failing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrib-gate-config-'));
+  const configPath = path.join(dir, '.contrib-gate.json');
+  const originalWarn = console.warn;
+  const warnings = [];
+
+  try {
+    fs.writeFileSync(configPath, JSON.stringify({
+      requireTests: false,
+      requireTest: true,
+    }));
+
+    console.warn = (message) => warnings.push(message);
+
+    const config = loadConfig({}, configPath);
+
+    assert.equal(config.requireTests, false);
+    assert.equal(Object.hasOwn(config, 'requireTest'), false);
+    assert.ok(warnings.some((message) => message.includes('requireTest')));
+  } finally {
+    console.warn = originalWarn;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('parseArgs recognizes --version and CLI prints version and exits 0', () => {
   assert.equal(parseArgs(['--version']).version, true);
   assert.equal(parseArgs([]).version, undefined);
-  const out = execFileSync(process.execPath, [path.join(__dirname, '..', 'index.js'), '--version'], {
-    encoding: 'utf8',
-  });
+
+  const out = execFileSync(
+    process.execPath,
+    [path.join(__dirname, '..', 'index.js'), '--version'],
+    { encoding: 'utf8' }
+  );
+
   assert.equal(out.trim(), `contrib-gate ${VERSION}`);
+});
+
+test('parseArgs recognizes --config and requires its path', () => {
+  assert.equal(
+    parseArgs(['--config', 'custom-config.json']).config,
+    'custom-config.json'
+  );
+
+  assert.throws(
+    () => parseArgs(['--config']),
+    /--config requires a file path/
+  );
+
+  assert.throws(
+    () => parseArgs(['--config', '--version']),
+    /--config requires a file path/
+  );
 });
 
 test('writeOutputs writes passed and compact results-json to GITHUB_OUTPUT and skips when unset', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrib-gate-out-'));
+
   try {
     const outFile = path.join(dir, 'github_output');
     const results = runChecks({
@@ -175,9 +454,11 @@ test('writeOutputs writes passed and compact results-json to GITHUB_OUTPUT and s
 
     writeOutputs(results, outFile);
     const lines = fs.readFileSync(outFile, 'utf8').trim().split('\n');
+
     assert.equal(lines.length, 2);
     assert.equal(lines[0], 'passed=true');
     assert.ok(lines[1].startsWith('results-json='));
+
     const parsed = JSON.parse(lines[1].slice('results-json='.length));
     assert.equal(parsed.passed, true);
     assert.equal(parsed.failed, 0);
@@ -190,10 +471,16 @@ test('writeOutputs writes passed and compact results-json to GITHUB_OUTPUT and s
       config: cfg(),
       linkedIssues: [],
     });
+
     writeOutputs(failResults, outFail);
     const failLines = fs.readFileSync(outFail, 'utf8').trim().split('\n');
+
     assert.equal(failLines[0], 'passed=false');
-    const failParsed = JSON.parse(failLines[1].slice('results-json='.length));
+
+    const failParsed = JSON.parse(
+      failLines[1].slice('results-json='.length)
+    );
+
     assert.equal(failParsed.passed, false);
     assert.equal(failParsed.failed, 3);
   } finally {
