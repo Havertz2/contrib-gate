@@ -31,7 +31,7 @@ inputs:
     description: Comma-separated globs for test files.
     required: false
   require-ai-disclosure:
-    description: Require an "AI assistance: yes/no" declaration in the PR description.
+    description: 'Require an "AI assistance: yes/no" declaration in the PR description.'
     required: false
   max-files-changed:
     description: Maximum number of changed files before the scope check fails.
