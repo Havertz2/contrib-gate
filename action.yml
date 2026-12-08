@@ -1,8 +1,7 @@
 name: contrib-gate
 description: >-
-  Check a pull request against your repo's contribution rules (linked accepted
-  issue, tests, AI-use disclosure, scope) and post a polite checklist comment.
-  Rule-based, no LLM, zero dependencies.
+  Check PRs against your contribution rules (linked issue, tests, AI-use
+  disclosure, scope) and post a checklist comment.
 author: Havertz2
 branding:
   icon: check-circle
