@@ -74,7 +74,7 @@ All inputs are optional; the defaults are sensible for most repos.
 | `require-accepted-issue` | `false` | Also require the linked issue to have an accepted label. |
 | `accepted-labels` | `accepted,approved,triaged,help wanted` | Labels that count as accepted. |
 | `require-tests` | `true` | Require test changes with source changes. |
-| `source-patterns` | `src/**,lib/**,app/**,packages/**` | Globs for source files. |
+| `source-patterns` | `*.js,*.mjs,*.cjs,*.ts,*.jsx,*.tsx,*.py,*.go,*.rb,src/**,lib/**,app/**,packages/**` | Globs for source files. Root-level entry points (`index.js`, `main.go`, ...) count by default. |
 | `test-patterns` | `test/**,tests/**,__tests__/**,spec/**,**/*.test.*,**/*.spec.*,**/*_test.go` | Globs for test files. |
 | `require-ai-disclosure` | `true` | Require an AI-use declaration in the PR body. |
 | `max-files-changed` | `50` | Scope check fails above this many files. |
@@ -164,7 +164,17 @@ node index.js --owner my-org --repo my-repo --pr 123 --comment  # also posts/upd
 node index.js --owner my-org --repo my-repo --pr 123 --format json  # machine-readable results
 ```
 
-Requires Node 20 or newer. There is nothing to install.
+Requires Node 20 or newer. There is nothing to install. The Action itself runs on the
+`node24` runner.
+
+## Fork pull requests
+
+On a `pull_request` from a fork, GitHub gives the workflow a read-only `GITHUB_TOKEN`, so the
+action cannot post its checklist comment. That is not a contribution failure: the checklist is
+still printed in the job log, the comment step logs a warning instead, and the check result comes
+only from the contribution rules. If you want the comment on fork PRs too, run the workflow on
+`pull_request_target` and keep it read-only on the PR head - contrib-gate only reads PR metadata
+through the API and never executes code from the pull request.
 
 ## Development
 
