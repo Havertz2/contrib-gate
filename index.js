@@ -370,15 +370,10 @@ function renderComment(results) {
   ].join('\n');
 }
 
-function writeOutputs(results, outputPath) {
-  if (!outputPath) return null;
-
-  const passed = results.every((r) => r.ok);
-  const failed = results.filter((r) => !r.ok).length;
-
-  const summary = {
-    passed,
-    failed,
+function summarizeResults(results) {
+  return {
+    passed: results.every((r) => r.ok),
+    failed: results.filter((r) => !r.ok).length,
     checks: results.map((r) => ({
       id: r.id,
       ok: r.ok,
@@ -386,6 +381,17 @@ function writeOutputs(results, outputPath) {
       detail: r.detail,
     })),
   };
+}
+
+function renderJson(results) {
+  return JSON.stringify(summarizeResults(results), null, 2);
+}
+
+function writeOutputs(results, outputPath) {
+  if (!outputPath) return null;
+
+  const summary = summarizeResults(results);
+  const passed = summary.passed;
 
   fs.appendFileSync(
     outputPath,
@@ -604,6 +610,11 @@ function parseArgs(argv) {
       args.failOnViolations = true;
     } else if (a === '--version') {
       args.version = true;
+    } else if (a === '--format') {
+      if (!argv[i + 1] || argv[i + 1].startsWith('--')) {
+        throw new Error('--format requires a value (text or json).');
+      }
+      args.format = argv[++i];
     } else if (a === '--config') {
       if (!argv[i + 1] || argv[i + 1].startsWith('--')) {
         throw new Error('--config requires a file path.');
@@ -733,8 +744,12 @@ async function main() {
     linkedIssues,
   });
 
+  const format = (args.format || 'text').toLowerCase();
+  if (format !== 'text' && format !== 'json') {
+    throw new Error(`Unknown --format "${args.format}": expected text or json.`);
+  }
   const comment = renderComment(results);
-  console.log(comment);
+  console.log(format === 'json' ? renderJson(results) : comment);
 
   if (config.comment) {
     const outcome = await upsertComment({
@@ -746,9 +761,10 @@ async function main() {
       apiUrl,
     });
 
-    console.log(
-      `\nComment ${outcome.updated ? 'updated' : 'posted'}: ${outcome.url}`
-    );
+    const note = `Comment ${outcome.updated ? 'updated' : 'posted'}: ${outcome.url}`;
+    // Keep stdout machine-readable in JSON mode.
+    if (format === 'json') console.error(note);
+    else console.log(`\n${note}`);
   }
 
   writeOutputs(results, env.GITHUB_OUTPUT);
@@ -776,6 +792,8 @@ module.exports = {
   findLinkedIssueNumbers,
   runChecks,
   renderComment,
+  renderJson,
+  summarizeResults,
   writeOutputs,
   loadConfig,
   parseArgs,

@@ -18,6 +18,7 @@ const {
   findLinkedIssueNumbers,
   runChecks,
   renderComment,
+  renderJson,
   writeOutputs,
   loadConfig,
   parseArgs,
@@ -435,6 +436,23 @@ test('parseArgs recognizes --config and requires its path', () => {
     () => parseArgs(['--config', '--version']),
     /--config requires a file path/
   );
+});
+
+test('--format json prints machine-readable check results', () => {
+  assert.equal(parseArgs(['--format', 'json']).format, 'json');
+  assert.throws(() => parseArgs(['--format']), /--format requires a value/);
+  const results = runChecks({
+    pr: { title: 'x', body: 'Fixes #3\nAI assistance: yes' },
+    files: [{ filename: 'README.md' }],
+    config: cfg(),
+    linkedIssues: [],
+  });
+  const parsed = JSON.parse(renderJson(results));
+  assert.equal(parsed.passed, true);
+  assert.equal(parsed.failed, 0);
+  assert.deepEqual(parsed.checks.map((c) => c.id),
+    ['linked-issue', 'tests', 'ai-disclosure', 'scope']);
+  assert.ok(parsed.checks.every((c) => typeof c.ok === 'boolean' && c.detail));
 });
 
 test('writeOutputs writes passed and compact results-json to GITHUB_OUTPUT and skips when unset', () => {
