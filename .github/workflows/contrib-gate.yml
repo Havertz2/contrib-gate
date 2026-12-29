@@ -4,7 +4,8 @@ on:
     types: [opened, synchronize, reopened, edited]
 
 permissions:
-  pull-requests: read
+  contents: read
+  pull-requests: write
   issues: write
 
 jobs:
