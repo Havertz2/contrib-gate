@@ -179,6 +179,10 @@ only from the contribution rules. If you want the comment on fork PRs too, run t
 `pull_request_target` and keep it read-only on the PR head - contrib-gate only reads PR metadata
 through the API and never executes code from the pull request.
 
+A copy-paste workflow for that is in [examples/fork-pr-workflow.yml](examples/fork-pr-workflow.yml).
+It checks out nothing, pins the action to a released tag, and carries the security rule as a
+comment at the top of the file.
+
 ## Development
 
 ```bash
