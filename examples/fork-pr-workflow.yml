@@ -1,0 +1,40 @@
+# contrib-gate on pull requests from forks.
+#
+# Copy this file to .github/workflows/contrib-gate.yml in your repository.
+#
+# Why pull_request_target: on a `pull_request` event GitHub gives the workflow a
+# read-only GITHUB_TOKEN when the pull request comes from a fork, so contrib-gate
+# can check the rules but cannot post its checklist comment. `pull_request_target`
+# runs in the context of the base repository, where the token can write.
+#
+# The one rule for pull_request_target: never check out or run code from the pull
+# request. This workflow checks out nothing at all. contrib-gate reads the pull
+# request through the API only - title, body, changed file names, linked issue
+# labels - and the action comes from a released tag in this repository, never
+# from the pull request's branch.
+name: contrib-gate
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # Deliberately no actions/checkout: nothing from the pull request is
+      # fetched into this privileged context.
+      - uses: Havertz2/contrib-gate@v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          # Optional. The action reads the pull request from the event payload,
+          # which pull_request_target provides in the same shape as pull_request.
+          # require-linked-issue: true
+          # require-tests: true
+          # require-ai-disclosure: true
+          # max-files-changed: 50
