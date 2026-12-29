@@ -6,6 +6,8 @@ A GitHub Action and CLI that checks a pull request against your repo's contribut
 
 Maintainers write contribution rules (link an accepted issue, include tests, disclose AI use, stay in scope) and then repeat themselves on every PR. contrib-gate does the reminding, nicely.
 
+Why install it: the rules you already wrote in CONTRIBUTING.md get checked on every pull request instead of only when someone remembers, and the one thing most bots skip - whether AI wrote the code - becomes an explicit line in the PR description. Set it up with one workflow file: [Quick start](#quick-start).
+
 ![contrib-gate checking a PR from the CLI](docs/demo.gif)
 
 ## What it checks
