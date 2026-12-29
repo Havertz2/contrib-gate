@@ -50,5 +50,5 @@ outputs:
   results-json:
     description: Compact JSON summary of each contribution check result.
 runs:
-  using: node20
+  using: node24
   main: index.js

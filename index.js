@@ -21,7 +21,21 @@ const DEFAULTS = {
   requireAcceptedIssue: false,
   acceptedLabels: ['accepted', 'approved', 'triaged', 'help wanted'],
   requireTests: true,
-  sourcePatterns: ['src/**', 'lib/**', 'app/**', 'packages/**'],
+  sourcePatterns: [
+    '*.js',
+    '*.mjs',
+    '*.cjs',
+    '*.ts',
+    '*.jsx',
+    '*.tsx',
+    '*.py',
+    '*.go',
+    '*.rb',
+    'src/**',
+    'lib/**',
+    'app/**',
+    'packages/**',
+  ],
   testPatterns: [
     'test/**',
     'tests/**',
@@ -426,9 +440,11 @@ async function api(pathname, {
   });
 
   if (!res.ok) {
-    throw new Error(
+    const err = new Error(
       `GitHub API ${method} ${pathname} failed: ${res.status} ${await res.text()}`
     );
+    err.status = res.status;
+    throw err;
   }
 
   return res.json();
@@ -632,6 +648,73 @@ function parseArgs(argv) {
 
 /* ------------------------------------------------------------------- main */
 
+function isReadOnlyTokenError(err) {
+  return Boolean(err) && (err.status === 401 || err.status === 403);
+}
+
+function apiErrorMessage(err) {
+  const text = String((err && err.message) || '');
+
+  const match = /(\{[\s\S]*\})\s*$/.exec(text);
+  if (!match) return '';
+
+  try {
+    const parsed = JSON.parse(match[1]);
+    return parsed && parsed.message ? String(parsed.message) : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function commentWarning(err) {
+  const apiMessage = apiErrorMessage(err);
+
+  let detail;
+  if (err && err.status) {
+    detail = apiMessage
+      ? `HTTP ${err.status}: ${apiMessage}`
+      : `HTTP ${err.status}`;
+  } else {
+    detail = String((err && err.message) || err);
+  }
+
+  const why = isReadOnlyTokenError(err)
+    ? 'this usually means the workflow token is read-only, which is normal for pull requests from forks'
+    : 'the checks above are still valid';
+
+  return `could not post the checklist comment (${detail}); ${why}`;
+}
+
+/*
+ * Post the checklist comment, but never let the comment decide the result.
+ * A read-only token (fork pull requests) must not turn a passing check red.
+ */
+async function postComment({
+  owner,
+  repo,
+  prNumber,
+  body,
+  token,
+  apiUrl,
+  fetchImpl,
+}) {
+  try {
+    const outcome = await upsertComment({
+      owner,
+      repo,
+      prNumber,
+      body,
+      token,
+      apiUrl,
+      fetchImpl,
+    });
+
+    return { ok: true, updated: outcome.updated, url: outcome.url };
+  } catch (err) {
+    return { ok: false, warning: commentWarning(err) };
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
 
@@ -752,7 +835,7 @@ async function main() {
   console.log(format === 'json' ? renderJson(results) : comment);
 
   if (config.comment) {
-    const outcome = await upsertComment({
+    const posted = await postComment({
       owner,
       repo,
       prNumber,
@@ -761,10 +844,16 @@ async function main() {
       apiUrl,
     });
 
-    const note = `Comment ${outcome.updated ? 'updated' : 'posted'}: ${outcome.url}`;
-    // Keep stdout machine-readable in JSON mode.
-    if (format === 'json') console.error(note);
-    else console.log(`\n${note}`);
+    if (posted.ok) {
+      const note = `Comment ${posted.updated ? 'updated' : 'posted'}: ${posted.url}`;
+      // Keep stdout machine-readable in JSON mode.
+      if (format === 'json') console.error(note);
+      else console.log(`\n${note}`);
+    } else {
+      // The checklist is already in the log above; a comment that could not be
+      // posted must not fail the check.
+      console.error(`\nWarning: ${posted.warning}.`);
+    }
   }
 
   writeOutputs(results, env.GITHUB_OUTPUT);
@@ -794,6 +883,10 @@ module.exports = {
   renderComment,
   renderJson,
   summarizeResults,
+  apiErrorMessage,
+  commentWarning,
+  isReadOnlyTokenError,
+  postComment,
   writeOutputs,
   loadConfig,
   parseArgs,

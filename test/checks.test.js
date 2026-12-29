@@ -19,6 +19,10 @@ const {
   runChecks,
   renderComment,
   renderJson,
+  apiErrorMessage,
+  commentWarning,
+  isReadOnlyTokenError,
+  postComment,
   writeOutputs,
   loadConfig,
   parseArgs,
@@ -504,4 +508,117 @@ test('writeOutputs writes passed and compact results-json to GITHUB_OUTPUT and s
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('source patterns cover a root-level entry point', () => {
+  assert.ok(matchesAny('index.js', DEFAULTS.sourcePatterns));
+  assert.ok(matchesAny('main.go', DEFAULTS.sourcePatterns));
+  assert.ok(matchesAny('src/a.js', DEFAULTS.sourcePatterns));
+  assert.ok(!matchesAny('docs/guide.js', DEFAULTS.sourcePatterns));
+  assert.ok(!matchesAny('README.md', DEFAULTS.sourcePatterns));
+});
+
+test('tests check fails when a root-level entry point changes without tests', () => {
+  const results = runChecks({
+    pr: { title: 'x', body: 'Fixes #1\nAI assistance: no' },
+    files: [{ filename: 'index.js' }],
+    config: cfg(),
+    linkedIssues: [],
+  });
+
+  const tests = results.find((r) => r.id === 'tests');
+  assert.equal(tests.ok, false);
+  assert.match(tests.detail, /1 source file\(s\) changed, no test files updated/);
+
+  const withTest = runChecks({
+    pr: { title: 'x', body: 'Fixes #1\nAI assistance: no' },
+    files: [{ filename: 'index.js' }, { filename: 'test/checks.test.js' }],
+    config: cfg(),
+    linkedIssues: [],
+  });
+
+  assert.equal(withTest.find((r) => r.id === 'tests').ok, true);
+});
+
+test('postComment reports a read-only token as a warning instead of throwing', async () => {
+  const forbidden = {
+    ok: false,
+    status: 403,
+    text: async () =>
+      '{"message":"Resource not accessible by integration","status":"403"}',
+  };
+
+  const result = await postComment({
+    owner: 'o',
+    repo: 'r',
+    prNumber: 1,
+    body: 'body',
+    token: 't',
+    apiUrl: 'https://api.example',
+    fetchImpl: async () => forbidden,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.url, undefined);
+  assert.match(result.warning, /HTTP 403/);
+  assert.match(result.warning, /read-only/);
+});
+
+test('postComment posts when the token can write', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push(`${init.method || 'GET'} ${url}`);
+
+    if (url.endsWith('/comments?per_page=100')) {
+      return { ok: true, status: 200, json: async () => [] };
+    }
+
+    return {
+      ok: true,
+      status: 201,
+      json: async () => ({ id: 1, html_url: 'https://example/comment/1' }),
+    };
+  };
+
+  const result = await postComment({
+    owner: 'o',
+    repo: 'r',
+    prNumber: 7,
+    body: 'body',
+    token: 't',
+    apiUrl: 'https://api.example',
+    fetchImpl,
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.updated, false);
+  assert.equal(result.url, 'https://example/comment/1');
+  assert.deepEqual(calls, [
+    'GET https://api.example/repos/o/r/issues/7/comments?per_page=100',
+    'POST https://api.example/repos/o/r/issues/7/comments',
+  ]);
+});
+
+test('commentWarning distinguishes a read-only token from other failures', () => {
+  const forbidden = Object.assign(new Error('boom'), { status: 403 });
+  const server = Object.assign(new Error('boom'), { status: 500 });
+
+  assert.equal(isReadOnlyTokenError(forbidden), true);
+  assert.equal(isReadOnlyTokenError(server), false);
+  assert.match(commentWarning(forbidden), /read-only/);
+  assert.match(commentWarning(server), /checks above are still valid/);
+  assert.match(commentWarning(new Error('network down')), /network down/);
+});
+
+test('the warning includes the API message when there is one', () => {
+  const err = Object.assign(
+    new Error(
+      'GitHub API POST /repos/o/r/issues/1/comments failed: 403 {"message":"Resource not accessible by integration","status":"403"}'
+    ),
+    { status: 403 }
+  );
+
+  assert.equal(apiErrorMessage(err), 'Resource not accessible by integration');
+  assert.match(commentWarning(err), /HTTP 403: Resource not accessible by integration/);
+  assert.equal(apiErrorMessage(new Error('network down')), '');
 });
