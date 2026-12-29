@@ -652,10 +652,31 @@ function isReadOnlyTokenError(err) {
   return Boolean(err) && (err.status === 401 || err.status === 403);
 }
 
+function apiErrorMessage(err) {
+  const text = String((err && err.message) || '');
+
+  const match = /(\{[\s\S]*\})\s*$/.exec(text);
+  if (!match) return '';
+
+  try {
+    const parsed = JSON.parse(match[1]);
+    return parsed && parsed.message ? String(parsed.message) : '';
+  } catch (e) {
+    return '';
+  }
+}
+
 function commentWarning(err) {
-  const detail = err && err.status
-    ? `HTTP ${err.status}`
-    : String((err && err.message) || err);
+  const apiMessage = apiErrorMessage(err);
+
+  let detail;
+  if (err && err.status) {
+    detail = apiMessage
+      ? `HTTP ${err.status}: ${apiMessage}`
+      : `HTTP ${err.status}`;
+  } else {
+    detail = String((err && err.message) || err);
+  }
 
   const why = isReadOnlyTokenError(err)
     ? 'this usually means the workflow token is read-only, which is normal for pull requests from forks'
@@ -862,6 +883,7 @@ module.exports = {
   renderComment,
   renderJson,
   summarizeResults,
+  apiErrorMessage,
   commentWarning,
   isReadOnlyTokenError,
   postComment,

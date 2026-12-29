@@ -19,6 +19,7 @@ const {
   runChecks,
   renderComment,
   renderJson,
+  apiErrorMessage,
   commentWarning,
   isReadOnlyTokenError,
   postComment,
@@ -607,4 +608,17 @@ test('commentWarning distinguishes a read-only token from other failures', () =>
   assert.match(commentWarning(forbidden), /read-only/);
   assert.match(commentWarning(server), /checks above are still valid/);
   assert.match(commentWarning(new Error('network down')), /network down/);
+});
+
+test('the warning includes the API message when there is one', () => {
+  const err = Object.assign(
+    new Error(
+      'GitHub API POST /repos/o/r/issues/1/comments failed: 403 {"message":"Resource not accessible by integration","status":"403"}'
+    ),
+    { status: 403 }
+  );
+
+  assert.equal(apiErrorMessage(err), 'Resource not accessible by integration');
+  assert.match(commentWarning(err), /HTTP 403: Resource not accessible by integration/);
+  assert.equal(apiErrorMessage(new Error('network down')), '');
 });
