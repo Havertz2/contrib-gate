@@ -43,7 +43,8 @@ on:
     types: [opened, synchronize, reopened, edited]
 
 permissions:
-  pull-requests: read
+  contents: read
+  pull-requests: write
   issues: write
 
 jobs:
@@ -54,6 +55,8 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 ```
+
+`pull-requests: write` is what lets the action create the checklist comment on a pull request; with only `issues: write` GitHub answers `403 Resource not accessible by integration`. If you set `comment: false`, `pull-requests: read` is enough.
 
 To make the AI-disclosure check easy for contributors, add a pull request template (`.github/pull_request_template.md`) that includes:
 
